@@ -18,7 +18,7 @@ import JSZip from "jszip";
 import * as rascunho from "./rascunho";
 import { PREFIXO_GLOSAS, lerGlosasDoPdf, juntarPdfs, separarPdf, deslocarPaginas, somaHerdada } from "./juntar";
 import { useArrastarLista } from "./arrastar";
-import { agruparLinhas, palavrasDoTexto, ehItem, mesmoItem, linhaEm } from "./repeticoes";
+import { agruparLinhas, palavrasDoTexto, ehItem, mesmoItem, mesmoItemPelaDescricao, linhaEm } from "./repeticoes";
 import { PAPEIS, usaCarimbo, usaGlosaColuna, lerCarimbo, salvarCarimbo, apagarCarimbo,
   trocarSenha } from "./conta";
 import CampoSenha from "./CampoSenha";
@@ -1125,12 +1125,13 @@ const valorRepeticao = (r, linha) => {
 // Não é modal de propósito: o auditor navega pelas páginas com ela aberta para ver as linhas.
 function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar, onProcesso, onDigitalizadas,
   onCodigo, onAplicar, onFechar }) {
-  const cor = r.tipo === "adm" ? COR_ADM : COR_TEC;
-  const soCodigo = r.tipo === "codigo"; // só copia o código de glosa técnica: nada de valor
+  const cor = r.tipo === "adm" ? COR_ADM : r.tipo === "simbolo" ? r.ann.color : COR_TEC;
+  // sem valor: só copia o código de glosa técnica ou a marca ✓/✗ — nada de qtde nem R$
+  const semValor = r.tipo === "codigo" || r.tipo === "simbolo";
   const completo = r.modo === "completo";
   // linha sem qtde lida não tem como ser glosada por completo: fica de fora da conta
-  const semQtd = (i) => !soCodigo && completo && !(i.linha.qtd > 0);
-  const marcados = r.itens.filter((i) => i.marcado && (soCodigo || valorRepeticao(r, i.linha) > 0));
+  const semQtd = (i) => !semValor && completo && !(i.linha.qtd > 0);
+  const marcados = r.itens.filter((i) => i.marcado && (semValor || valorRepeticao(r, i.linha) > 0));
   const total = marcados.reduce((s, i) => s + valorRepeticao(r, i.linha), 0);
   const o = r.origem;
   // linha com dois códigos: até o auditor escolher qual é o do item, não há busca nem valores
@@ -1144,7 +1145,8 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
       style={{ borderLeft: `4px solid ${cor}` }}>
       <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-[var(--border)]">
         <b className="flex-1 text-xs uppercase tracking-wide">
-          {soCodigo ? `Código ${r.ann.text}` : "Itens repetidos"} · {r.escopo === "pagina" ? "nesta página" : "no processo"}
+          {r.tipo === "simbolo" ? `Marca ${r.ann.symbol === "cross" ? "✗" : "✓"}`
+            : semValor ? `Código ${r.ann.text}` : "Itens repetidos"} · {r.escopo === "pagina" ? "nesta página" : "no processo"}
         </b>
         <button onClick={onFechar} title="Fechar (Esc)"
           className="px-1.5 rounded-md text-[var(--muted)] hover:bg-[var(--hover)]">×</button>
@@ -1180,10 +1182,19 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
             </div>
           </div>
         )}
-        {ok && soCodigo && (
-          <div className="text-xs text-[var(--muted)]">Só as linhas que já têm corte. O valor não muda.</div>
+        {ok && semValor && (
+          <div className="text-xs text-[var(--muted)]">
+            {r.tipo === "simbolo"
+              ? "Só as linhas do mesmo item. Nenhum valor muda."
+              : "Só as linhas que já têm corte. O valor não muda."}
+          </div>
         )}
-        {ok && !soCodigo && (
+        {ok && r.itens.some((i) => i.outroCodigo) && (
+          <div className="text-xs text-[var(--muted)]">
+            Linhas com outro código (em destaque) entram desmarcadas — confirme uma a uma.
+          </div>
+        )}
+        {ok && !semValor && (
           <div className="flex rounded-md border border-[var(--border)] overflow-hidden text-xs">
             {[["completo", "Item completo"], ["qtde", "Mesma qtde"]].map(([m, rot]) => (
               <button key={m} onClick={() => onCampo("modo", m)}
@@ -1195,7 +1206,7 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
             ))}
           </div>
         )}
-        {ok && !soCodigo && (
+        {ok && !semValor && (
           <label className="flex items-center gap-2">
             <span className="flex-1 text-xs text-[var(--muted)]">
               {completo ? "Valor da glosa de 1 unidade" : "Qtde glosada em cada item"}
@@ -1253,7 +1264,8 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
       <div>
         {ok && !r.lendo && !r.itens.length && (
           <div className="px-3 py-3 text-xs text-[var(--muted)]">
-            {soCodigo ? "Nenhuma outra linha cortada deste item" : "Nenhuma outra ocorrência"}{" "}
+            {r.tipo === "simbolo" ? "Nenhuma outra linha deste item"
+              : semValor ? "Nenhuma outra linha cortada deste item" : "Nenhuma outra ocorrência"}{" "}
             {r.escopo === "pagina" ? "nesta página" : "no processo"}.
           </div>
         )}
@@ -1277,12 +1289,14 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
                 <span className="text-[var(--muted)] shrink-0" title="Quantidade cobrada nesta linha">
                   {i.linha.qtd > 0 ? `qtd ${moeda(i.linha.qtd).replace(/,00$/, "")}` : ""}
                 </span>
-                {soCodigo ? null : semQtd(i)
+                {semValor ? null : semQtd(i)
                   ? <span className="shrink-0 text-[10px] text-[var(--muted)]">qtde não lida</span>
                   : <b className="shrink-0 font-mono tabular-nums" style={{ color: cor }}>
                     {moeda(valorRepeticao(r, i.linha))}</b>}
+                {i.outroCodigo && <span className="shrink-0 font-mono text-[10px] text-[var(--accent)]"
+                  title="Código diferente do da linha de origem — confirme antes de marcar">{i.linha.codigoLido}</span>}
                 {i.ja && <span className="shrink-0 text-[10px] text-[var(--muted)]">
-                  {soCodigo ? "já tem código" : "já glosado"}</span>}
+                  {r.tipo === "simbolo" ? "já marcado" : semValor ? "já tem código" : "já glosado"}</span>}
               </label>
             </div>
           );
@@ -1307,7 +1321,9 @@ function PainelRepeticoes({ r, pagina, onCampo, onMarcar, onTodos, onIr, onParar
         <button onClick={onAplicar} disabled={!marcados.length}
           className="w-full px-2 py-1.5 rounded-md text-xs font-semibold
             bg-[var(--accent)] text-[var(--accent-contrast)] hover:opacity-90 disabled:opacity-40">
-          {soCodigo
+          {r.tipo === "simbolo"
+            ? `Marcar ${marcados.length} ${marcados.length === 1 ? "linha" : "linhas"}`
+          : semValor
             ? `Aplicar código em ${marcados.length} ${marcados.length === 1 ? "item" : "itens"}`
             : `Glosar ${marcados.length} ${marcados.length === 1 ? "item" : "itens"} · R$ ${moeda(total)}`}
         </button>
@@ -2605,7 +2621,7 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
     if (ann.type === "pen") {
       x = Math.min(...ann.points.map((q) => q.x));
       y = Math.max(...ann.points.map((q) => q.y)) + 4;
-    } else { x = ann.x; y = ann.y + (ann.h || 24); }
+    } else { x = ann.x; y = ann.y + (ann.h || ann.size || 24); }
     setRepetir({ docId: activeId, pg: page, tipo, ann, corte, x, y });
   };
   // Texto recém-escrito: um "G <valor>" azul é glosa administrativa; um texto vermelho colado
@@ -2640,6 +2656,12 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
     return achado;
   };
   const temCodigo = (doc, pg, l) => !!codigoAoLado(doc, pg, l, 0.8);
+  // a linha já tem esta mesma marca (✓ ou ✗) na faixa dela: entra desmarcada na lista
+  const temMarca = (doc, pg, l, sym) => (doc.annotations[pg] || []).some((a) => {
+    if (a.type !== "symbol" || a.symbol !== sym) return false;
+    const cy = a.y + (a.size || 10) / 2;
+    return cy >= l.y0 - 2 && cy <= l.y1 + 2;
+  });
   // onde este técnico costuma pôr o código: o deslocamento de um código já escrito ao lado de
   // algum corte do documento, em relação ao início do traço e ao meio dele
   const posicaoDeCodigo = (doc) => {
@@ -2705,7 +2727,7 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
       // qtde sugerida: a do corte técnico; na administrativa, quantas unidades o "G" representa
       let sug = 1;
       if (r.tipo === "tec") sug = r.ann.glosaQtd || 1;
-      else {
+      else if (r.tipo === "adm") {
         const q = valorGlosa(r.ann.text) / origem.unit, n = Math.round(q);
         if (n >= 1 && Math.abs(q - n) < 0.01) sug = n;
       }
@@ -2719,12 +2741,18 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
         const novos = [];
         for (const l of linhas) {
           if (pg === r.pg && Math.abs(l.cy - origem.cy) < 1) continue; // a própria glosada
-          if (!mesmoItem(ref, l)) continue;
+          // mesmo item = mesma descrição (com tamanho) e mesmo Vl unitário; se o código mudou, a linha
+          // entra desmarcada, para o auditor confirmar uma a uma
+          if (!mesmoItemPelaDescricao(ref, l)) continue;
           // o código só vai onde já há corte; "já tem" = já tem código
           if (r.tipo === "codigo" && !jaGlosada(doc, pg, l, "tec")) continue;
-          const ja = r.tipo === "codigo" ? temCodigo(doc, pg, l) : jaGlosada(doc, pg, l, r.tipo);
+          const ja = r.tipo === "codigo" ? temCodigo(doc, pg, l)
+            : r.tipo === "simbolo" ? temMarca(doc, pg, l, r.ann.symbol)
+            : jaGlosada(doc, pg, l, r.tipo);
+          const outroCodigo = !mesmoItem(ref, l);
           const id = pg + ":" + l.cy.toFixed(1);
-          novos.push({ id, pg, linha: l, marcado: marcasAntes.has(id) ? marcasAntes.get(id) : !ja, ja });
+          novos.push({ id, pg, linha: l, outroCodigo,
+            marcado: marcasAntes.has(id) ? marcasAntes.get(id) : !ja && !outroCodigo, ja });
         }
         if (novos.length) atualiza((x) => ({ ...x, itens: [...x.itens, ...novos]
           .sort((a, b) => a.pg - b.pg || a.linha.cy - b.linha.cy) }));
@@ -2765,7 +2793,8 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
   const aplicarRepeticoes = () => {
     const R = repeticoes; if (!R || !R.origem) return;
     const doc = store.current.docs.find((d) => d.id === R.docId); if (!doc) return;
-    const marcados = R.itens.filter((i) => i.marcado && (R.tipo === "codigo" || valorRepeticao(R, i.linha) > 0));
+    const marcados = R.itens.filter((i) => i.marcado
+      && (R.tipo === "codigo" || R.tipo === "simbolo" || valorRepeticao(R, i.linha) > 0));
     if (!marcados.length) return;
     const o = R.origem, orig = R.ann;
     const grupo = "gr" + ++grupoSeq.current; // um lote só: Ctrl+Z (por página) e o Desfazer do aviso
@@ -2793,7 +2822,7 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
     // a glosa de origem segue a mesma regra das repetições (item completo / mesma qtde); os
     // campos antigos ficam guardados para o Desfazer do aviso
     let origemAntes = null;
-    const valorOrigem = R.tipo === "codigo" ? 0 : valorRepeticao(R, o);
+    const valorOrigem = R.tipo === "codigo" || R.tipo === "simbolo" ? 0 : valorRepeticao(R, o);
     if (valorOrigem > 0 && (doc.annotations[R.pg] || []).includes(orig)) {
       if (R.tipo === "tec") {
         const completo = R.modo === "completo";
@@ -2819,6 +2848,13 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
       if (R.tipo === "codigo") {
         // só o código: o corte da linha já está lá e já fez a conta
         lista.push({ ...codigo, id: "t" + ++textSeq.current, grupo, y: Math.max(0, codigo.y + dy) });
+        paginas.add(it.pg);
+        continue;
+      }
+      if (R.tipo === "simbolo") {
+        // a mesma marca (✓ ou ✗) na linha, na mesma coluna da marca de origem
+        lista.push({ type: "symbol", id: "y" + ++textSeq.current, grupo, symbol: orig.symbol,
+          color: orig.color, size: orig.size, x: Math.max(0, orig.x + dx), y: Math.max(0, orig.y + dy) });
         paginas.add(it.pg);
         continue;
       }
@@ -2884,12 +2920,14 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
     const doc = getActive(); if (!doc) return;
     const size = Math.max(14, Math.round(22 / scale));
     const id = "y" + ++textSeq.current;
-    (doc.annotations[page] = doc.annotations[page] || []).push(
-      // x/y são o canto superior esquerdo: recua meio tamanho p/ centralizar no ponto clicado
-      { type: "symbol", id, symbol: checkSymbol,
-        x: Math.max(0, p.x - size / 2), y: Math.max(0, p.y - size / 2), size, color });
+    // x/y são o canto superior esquerdo: recua meio tamanho p/ centralizar no ponto clicado
+    const ann = { type: "symbol", id, symbol: checkSymbol,
+      x: Math.max(0, p.x - size / 2), y: Math.max(0, p.y - size / 2), size, color };
+    (doc.annotations[page] = doc.annotations[page] || []).push(ann);
     doc.saved = false; redo.current = [];
     setSelectedId(id); tick();
+    // o mesmo item em outras páginas leva a mesma marca (balão, como no corte)
+    oferecerRepeticao("simbolo", ann);
   };
 
   // ---- caixas de texto (estilo Canva) ----
@@ -4454,13 +4492,18 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
                   }}>
                     <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg shadow-lg text-xs
                       bg-[var(--surface)] border border-[var(--border)] text-[var(--text)]"
-                      style={{ borderLeft: `4px solid ${repetir.tipo === "adm" ? COR_ADM : COR_TEC}` }}>
+                      style={{ borderLeft: `4px solid ${repetir.tipo === "adm" ? COR_ADM
+                        : repetir.tipo === "simbolo" ? repetir.ann.color : COR_TEC}` }}>
                       {/* 1º passo: item inteiro (cada linha com a própria qtde) ou a mesma qtde
                           em todas — a qtde cobrada muda de linha para linha */}
-                      {repetir.tipo === "codigo" ? (
+                      {repetir.tipo === "codigo" || repetir.tipo === "simbolo" ? (
                         <>
                           <span className="text-[var(--muted)]">
-                            Aplicar o código <b className="text-[var(--text)]">{repetir.ann.text}</b> também:
+                            {repetir.tipo === "simbolo" ? (
+                              <>Marcar <b className="text-[var(--text)]">{repetir.ann.symbol === "cross" ? "✗" : "✓"}</b> também:</>
+                            ) : (
+                              <>Aplicar o código <b className="text-[var(--text)]">{repetir.ann.text}</b> também:</>
+                            )}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button onClick={() => buscarRepeticoes(repetir, "pagina")}
@@ -4641,7 +4684,7 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
           <div className="absolute bottom-3 right-3 z-20 flex items-center gap-3 px-3 py-2 rounded-lg shadow-lg
             text-sm bg-[var(--surface)] border border-[var(--border)] text-[var(--text)]">
             <span>
-              {desfazerRep.tipo === "codigo" ? "Código aplicado" : "Glosado"} em {desfazerRep.n}{" "}
+              {desfazerRep.tipo === "codigo" ? "Código aplicado" : desfazerRep.tipo === "simbolo" ? "Marcado" : "Glosado"} em {desfazerRep.n}{" "}
               {desfazerRep.n === 1 ? "linha" : "linhas"}
               {desfazerRep.paginas > 1 ? ` de ${desfazerRep.paginas} páginas` : ""}
             </span>

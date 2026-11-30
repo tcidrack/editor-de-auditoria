@@ -155,6 +155,15 @@ export const mesmoItem = (a, b) => {
   if (a.codigo && b.codigo) return a.codigos.some((c) => b.codigos.some((d) => d.digitos === c.digitos));
   return !!a.chave && a.chave === b.chave;
 };
+// mesmo item = mesma descrição (com o tamanho/especificação) e mesmo Vl unitário. O código pode
+// mudar de uma página para outra — aí a linha entra desmarcada, para o auditor confirmar (ver
+// buscarRepeticoes). Sem descrição de um dos lados, o código decide, como em mesmoItem.
+// Não usar o código sozinho: luvas NR.6,5, NR.7,0 e NR.7,5 têm o mesmo código e o mesmo preço.
+export const mesmoItemPelaDescricao = (a, b) => {
+  if (!ehItem(a) || !ehItem(b) || Math.abs(a.unit - b.unit) >= 0.005) return false;
+  if (a.chave && b.chave) return a.chave === b.chave;
+  return mesmoItem(a, b);
+};
 
 // a linha de uma página mais perto de uma altura — onde o auditor glosou
 export const linhaEm = (linhas, cy) => {
