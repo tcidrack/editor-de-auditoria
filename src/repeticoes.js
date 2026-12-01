@@ -66,6 +66,15 @@ export const interpretarLinha = (l, cab = null) => {
         x0: t.x0 + w * (m.index / s.length), x1: t.x0 + w * ((m.index + m[0].length) / s.length) });
     }
   }
+  // o OCR às vezes parte o número na vírgula ("8, 64" ou "8 ,64"): sem juntar, a linha fica sem
+  // valor unitário e some da busca. Só junta pedaços colados (vão de até ~1 letra)
+  for (let i = 0; i + 1 < tk.length; i++) {
+    const a = tk[i], b = tk[i + 1];
+    const partido = (/^\d+,$/.test(a.limpo) && /^\d{2,5}$/.test(b.limpo))
+      || (/^\d+$/.test(a.limpo) && /^,\d{2,5}$/.test(b.limpo));
+    if (partido && b.x0 - a.x1 <= Math.max(a.y1 - a.y0, b.y1 - b.y0) * 1.2)
+      tk.splice(i, 2, { ...a, limpo: a.limpo + b.limpo, x1: b.x1 });
+  }
   const ehCod = (t) => RE_COD.test(t.limpo) && t.limpo.replace(/\D/g, "").length >= 5;
   const iCod = tk.findIndex(ehCod);
   // há conta com dois códigos na linha (guia/lote no começo, o do item depois) — guarda todos,
@@ -92,9 +101,14 @@ export const interpretarLinha = (l, cab = null) => {
     // a Qtde é o número que fecha a conta qtd × unitário = total, o mais perto do unitário. Pula o
     // que fica no caminho: fator de redução da guia TISS ("1,00"), glosa já gravada no PDF ("G 10,16")
     // A data no meio da linha fecha a busca: antes dela é descrição ("Polyglactin Viol. 1 90cm")
+    // Qtde decimal longa ("1,0000") ganha de um inteiro mais perto que também fecha a conta: na
+    // DIPIRONA "1,0000 | 001 | 1,54 | 1,54" o 001 é a unidade (036, 014 nas outras linhas)
+    const fecha = (s) => { const q = numBR(s); return q > 0 && Math.abs(q * vU - vT) <= q * 0.005 + 0.01; };
+    for (let i = iUnit - 1; i > iCod && !qtd && !RE_DATA.test(tk[i].limpo); i--)
+      if (/^\d+,\d{3,5}$/.test(tk[i].limpo) && fecha(tk[i].limpo)) qtd = tk[i];
     for (let i = iUnit - 1; i > iCod && !qtd && !RE_DATA.test(tk[i].limpo); i--) {
-      const s = tk[i].limpo, q = numBR(s);
-      if ((RE_NUM.test(s) || /^\d{1,4}$/.test(s)) && q > 0 && Math.abs(q * vU - vT) <= q * 0.005 + 0.01) qtd = tk[i];
+      const s = tk[i].limpo;
+      if ((RE_NUM.test(s) || /^\d{1,4}$/.test(s)) && fecha(s)) qtd = tk[i];
     }
     if (!qtd && nums.length >= 3) qtd = nums[nums.length - 3];
     // tabela de procedimentos: "Qt" inteiro ("| 1 |") antes de Valor | Total, que têm vírgula
