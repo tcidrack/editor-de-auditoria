@@ -2610,12 +2610,12 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
   const ehGlosaDoTipo = (a, tipo) => tipo === "tec"
     ? a.type === "pen" && a.glosa > 0
     : a.type === "text" && classeGlosa(a.color) === "adm" && valorGlosa(a.text) != null;
-  // a linha já tem glosa do mesmo tipo? entra na lista desmarcada, para não glosar duas vezes
-  const jaGlosada = (doc, pg, l, tipo) => (doc.annotations[pg] || []).some((a) => {
-    if (!ehGlosaDoTipo(a, tipo)) return false;
-    const cy = centroGlosa(a);
-    return cy >= l.y0 - 2 && cy <= l.y1 + 2;
-  });
+  // a linha já tem glosa do mesmo tipo? entra na lista desmarcada, para não glosar duas vezes.
+  // Uma glosa é de uma linha só: a mais perto dela, a mesma regra que acha a origem (linhaEm).
+  // Pela faixa da linha, o "G" posto perto da divisa valia para as duas — a de baixo entrava
+  // como "já glosado" e ficava sem glosa.
+  const jaGlosada = (doc, pg, l, tipo, linhas) => (doc.annotations[pg] || []).some((a) =>
+    ehGlosaDoTipo(a, tipo) && linhaEm(linhas, centroGlosa(a)) === l);
   const oferecerRepeticao = (tipo, ann, corte = null) => {
     let x, y;
     if (ann.type === "pen") {
@@ -2656,12 +2656,10 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
     return achado;
   };
   const temCodigo = (doc, pg, l) => !!codigoAoLado(doc, pg, l, 0.8);
-  // a linha já tem esta mesma marca (✓ ou ✗) na faixa dela: entra desmarcada na lista
-  const temMarca = (doc, pg, l, sym) => (doc.annotations[pg] || []).some((a) => {
-    if (a.type !== "symbol" || a.symbol !== sym) return false;
-    const cy = a.y + (a.size || 10) / 2;
-    return cy >= l.y0 - 2 && cy <= l.y1 + 2;
-  });
+  // a linha já tem esta mesma marca (✓ ou ✗): entra desmarcada na lista. Como em jaGlosada, a
+  // marca é só da linha mais perto dela
+  const temMarca = (doc, pg, l, sym, linhas) => (doc.annotations[pg] || []).some((a) =>
+    a.type === "symbol" && a.symbol === sym && linhaEm(linhas, a.y + (a.size || 10) / 2) === l);
   // onde este técnico costuma pôr o código: o deslocamento de um código já escrito ao lado de
   // algum corte do documento, em relação ao início do traço e ao meio dele
   const posicaoDeCodigo = (doc) => {
@@ -2745,10 +2743,10 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
           // entra desmarcada, para o auditor confirmar uma a uma
           if (!mesmoItemPelaDescricao(ref, l)) continue;
           // o código só vai onde já há corte; "já tem" = já tem código
-          if (r.tipo === "codigo" && !jaGlosada(doc, pg, l, "tec")) continue;
+          if (r.tipo === "codigo" && !jaGlosada(doc, pg, l, "tec", linhas)) continue;
           const ja = r.tipo === "codigo" ? temCodigo(doc, pg, l)
-            : r.tipo === "simbolo" ? temMarca(doc, pg, l, r.ann.symbol)
-            : jaGlosada(doc, pg, l, r.tipo);
+            : r.tipo === "simbolo" ? temMarca(doc, pg, l, r.ann.symbol, linhas)
+            : jaGlosada(doc, pg, l, r.tipo, linhas);
           const outroCodigo = !mesmoItem(ref, l);
           const id = pg + ":" + l.cy.toFixed(1);
           novos.push({ id, pg, linha: l, outroCodigo,

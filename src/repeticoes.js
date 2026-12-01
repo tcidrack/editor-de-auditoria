@@ -126,9 +126,11 @@ export const interpretarLinha = (l, cab = null) => {
   }
   const descricao = resto.join(" ");
   // a qtde às vezes cai no fim da descrição ("OXIGÊNIO, POR HORA 0 24"): a chave não pode levar
-  // esse número, senão a mesma descrição vira um item diferente em cada quantidade
+  // esse número, senão a mesma descrição vira um item diferente em cada quantidade. O OCR também a
+  // lê com zeros e pontuação ("ATENDIMENTO FISIATRICO NO PRE E POS 001."): vale o valor, não o texto
   const restoChave = resto.slice();
-  while (restoChave.length && vQtd != null && restoChave[restoChave.length - 1] === String(vQtd)) restoChave.pop();
+  const ehQtdNoFim = (s) => /^\d{1,4}[.,;:]?$/.test(s) && parseInt(s, 10) === vQtd;
+  while (restoChave.length && vQtd != null && ehQtdNoFim(restoChave[restoChave.length - 1])) restoChave.pop();
   return {
     y0: l.y0, y1: l.y1, cy: l.cy,
     codigo: iCod >= 0 ? tk[iCod].limpo.replace(/\D/g, "") : "",
