@@ -170,9 +170,16 @@ export const ehItem = (l) => !!(l && l.unit > 0 && (l.codigo || l.chave));
 // "exatamente igual" = mesmo valor unitário e mesmo código (só os dígitos); quando um dos dois
 // não tem código, a descrição decide. Linha com dois códigos: basta um em comum — a busca passa
 // em `a` a origem só com o código que o auditor escolheu
+// O OCR às vezes gruda no código um pedaço do cabeçalho miúdo logo acima da 1ª linha da tabela
+// ("9290019393" no lugar de 90019393): vale o mesmo código com até 2 dígitos a mais na frente
+const mesmoCodigo = (c, d) => {
+  if (c === d) return true;
+  const [curto, longo] = c.length <= d.length ? [c, d] : [d, c];
+  return curto.length >= 6 && longo.length - curto.length <= 2 && longo.endsWith(curto);
+};
 export const mesmoItem = (a, b) => {
   if (!ehItem(a) || !ehItem(b) || Math.abs(a.unit - b.unit) >= 0.005) return false;
-  if (a.codigo && b.codigo) return a.codigos.some((c) => b.codigos.some((d) => d.digitos === c.digitos));
+  if (a.codigo && b.codigo) return a.codigos.some((c) => b.codigos.some((d) => mesmoCodigo(c.digitos, d.digitos)));
   return !!a.chave && a.chave === b.chave;
 };
 // mesmo item = mesma descrição (com o tamanho/especificação) e mesmo Vl unitário. O código pode
