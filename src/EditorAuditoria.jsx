@@ -2426,10 +2426,18 @@ export default function EditorAuditoria({ usuario, onSair, bloqueado = false }) 
         const doTexto = await linhasDaPagina(doc, page, { soTexto: true });
         if (doTexto) item = linhaEm(doTexto, cy);
         // digitalizada: OCR de uma faixa da largura toda da página, na altura do traço
-        if (!item) {
+        // (14 pt: medido no SEI_1320.01.0121009, uma faixa de 40 pt acerta menos)
+        const okItem = (l) => l && l.unit > 0 && l.qtd > 0;
+        if (!okItem(item)) {
           const largura = baseRef.current ? baseRef.current.width / scale : 1000;
           const linha = await lerRegiaoTexto({ x: 0, y: Math.max(0, cy - 7), w: largura, h: 14 }, { escala: 3 });
           item = linhaEm(agruparLinhas((linha && linha.palavras) || []), cy);
+        }
+        // ainda nada: a página inteira (~7 s só da 1ª vez — fica no cache para os próximos cortes
+        // e para a busca de repetidos, que passam a ver a mesma leitura)
+        if (!okItem(item)) {
+          const todas = await linhasDaPagina(doc, page);
+          if (todas) item = linhaEm(todas, cy);
         }
       }
       if (item && item.unit > 0 && item.qtd > 0) {
