@@ -36,10 +36,47 @@ export const agruparLinhas = (palavras) => {
   // cabeçalho da tabela vale para as linhas abaixo dele, até o próximo (uma página pode ter duas
   // tabelas: órteses com "Qtde | Vl Unit. | Vl Total", exames com "Qtde | Vl. Total | %")
   let cab = null;
-  return linhas.map((l) => {
+  const out = linhas.map((l) => {
     cab = lerCabecalho(l) || cab;
     return interpretarLinha(l, cab);
   });
+  descricaoDoCampo(ps, out);
+  return out;
+};
+
+// Guia TISS de despesas: a linha do item não traz descrição, ela vem embaixo no campo
+// "20-Descrição DEXTROCETAMINA 100MG/2ML". O que o OCR põe na linha do item é a régua entre os
+// itens lida como letras ("E A IIIILLO .»á: O»;…"), e era isso que o painel mostrava.
+// Só o texto mostrado muda: a chave fica como está, porque o OCR varia a descrição de uma linha
+// para outra ("10 ML" × "10 NL", "1O0ML") e o item deixaria de casar pelo código.
+// Só o rótulo numerado: "Descrição" solta é cabeçalho de coluna de outras tabelas.
+const RE_ROTULO_DESCR = /^\d{1,2}-?Descri/i;
+const descricaoDoCampo = (palavras, linhas) => {
+  for (const r of palavras) {
+    if (!RE_ROTULO_DESCR.test(semBorda(r.text))) continue;
+    const h = r.y1 - r.y0, cy = (r.y0 + r.y1) / 2;
+    // dono: a linha de item mais perto acima do rótulo
+    let dono = null;
+    for (const l of linhas)
+      if (ehItem(l) && l.cy < cy && cy - l.cy <= Math.max(40, (l.y1 - l.y0) * 4) && (!dono || l.cy > dono.cy)) dono = l;
+    if (!dono) continue;
+    // o texto fica entre a linha do item e o rótulo miúdo (um pouco acima dele); a régua, logo
+    // abaixo, fica de fora. Lê da esquerda para a direita e para no primeiro vão grande — o que
+    // vem depois é sujeira da borda da direita
+    const cand = palavras
+      .filter((p) => { const c = (p.y0 + p.y1) / 2; return p.x0 > r.x1 && c > dono.y1 && c >= cy - 2 * h && c <= cy + 0.5 * h; })
+      .sort((a, b) => a.x0 - b.x0);
+    const ps = [];
+    for (const p of cand) {
+      const ant = ps.length ? ps[ps.length - 1] : r;
+      if (p.x0 - ant.x1 > Math.max(p.y1 - p.y0, ant.y1 - ant.y0) * 4) break;
+      ps.push(p);
+    }
+    // data/hora no meio: pegou a linha de um item, não o campo — deixa como estava
+    if (ps.some((p) => RE_DATA.test(semBorda(p.text)))) continue;
+    const texto = ps.map((p) => semBorda(p.text)).filter(Boolean).join(" ");
+    if (chaveDescricao(texto)) dono.descricao = texto;
+  }
 };
 
 const meioX = (t) => (t.x0 + t.x1) / 2;
